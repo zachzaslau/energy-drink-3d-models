@@ -1,6 +1,6 @@
 # Charged Can Studio
 
-Download the [repository ZIP](https://github.com/zachzaslau/energy-drink-3d-models/archive/refs/heads/main.zip), extract it, and open **index.html** in a browser. Keep cards.js, previews.js, and the models folder beside it. No build or server is required.
+Download the [repository ZIP](https://github.com/zachzaslau/energy-drink-3d-models/archive/refs/heads/main.zip), extract it, and open **index.html** in a browser. Keep cards.js, previews.js, the textures folder, and the models folder beside it. No build or server is required.
 
 Browse or search the 17 flavors. Pick a can, drag to rotate, and scroll or pinch to zoom. Use **Download** to get the model in GLB or USDZ, or save a transparent PNG of the current view.
 
@@ -28,8 +28,8 @@ Browse or search the 17 flavors. Pick a can, drag to rotate, and scroll or pinch
 
 ## Organization
 
-Use `models/<brand>/<drink-name>/` with lowercase, hyphenated folder names. Keep both formats together with matching filenames. The studio stores preview assets in index.html, cards.js, and previews.js for offline viewing. Adding another drink requires updating the gallery, preview data and download paths in index.html.
+Use `models/<brand>/<drink-name>/` with lowercase, hyphenated folder names. Keep both formats together with matching filenames. The studio stores preview assets in index.html, cards.js and textures/ with a loader in previews.js for offline viewing. Adding another drink requires updating the gallery, preview data and download paths in index.html.
 
-The models are visual approximations made from product photos. Side panels, print, and seams can differ from retail cans. Do not use the models as nutrition or ingredient references.
+The 13 cans in the [review sheet](Alani-Nu-Review.jpg) use 2688 × 2304 labels rebuilt from product photos and flat panel references. The main nutrition tables and volume text were re-typeset. These are visual approximations. The side artwork, small print and label version may differ from the retail product. Do not use the models as nutrition or ingredient references.
 
 Lime Slush uses a reconstructed wrap based on [Giant Eagle](https://www.gianteagle.com/grocery/search/product/00810175041650) and [GNC](https://www.gnc.com/energy-drinks/561607.html) product photos. Label seams and small print are approximate.

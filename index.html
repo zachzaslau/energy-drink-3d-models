@@ -98,7 +98,7 @@ $('#flavor').onchange=e=>{
  if($('.sw').classList.contains('active'))$('.sw').click()
  changeTexture().catch(err=>alert(err.message))
 }
-let changeTexture
+let changeTexture,TReady=()=>false
 $('#flavor').disabled=true
 
 async function boot(){
@@ -156,15 +156,113 @@ lathe('Hinge',1,[[1,76.92],[1,77.23],[.96,77.39],[.91,77.42],[.001,77.42]],0,-1.
 lathe('RivetCollar',3,[[2.23,77.43],[2,77.47],[1.8,77.47]],0,0,1,1,64)
 lathe('Rivet',1,[[2,77.44],[2.01,77.55],[1.88,77.73],[1.68,77.78],[1.45,77.74],[1.33,77.66],[.001,77.66]],0,0,1,1,64)
 
-const ctx=c.getContext('2d')
-let T,W,H,seq=0
+function buildRenderer(){
+ const gl=c.getContext('webgl2',{alpha:true,antialias:true,preserveDrawingBuffer:true})
+ if(!gl)return null
+ const program=gl.createProgram()
+ function attach(kind,src){
+  const shader=gl.createShader(kind)
+  gl.shaderSource(shader,src)
+  gl.compileShader(shader)
+  if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader))
+  gl.attachShader(program,shader)
+ }
+ attach(gl.VERTEX_SHADER,`#version 300 es
+ layout(location=0) in vec3 pos;
+ layout(location=1) in vec3 norm;
+ layout(location=2) in vec2 tex;
+ uniform vec2 size;
+ uniform vec4 trig;
+ out vec3 N;
+ out vec2 uv;
+ vec3 rotateCan(vec3 p){
+  float q=p.z*trig.x-p.x*trig.y;
+  return vec3(p.x*trig.x+p.z*trig.y,p.y*trig.z-q*trig.w,p.y*trig.w+q*trig.z);
+ }
+ void main(){
+  vec3 v=rotateCan(pos);
+  gl_Position=vec4(v.xy*size,-v.z*8.,1.);
+  N=rotateCan(norm);uv=tex;
+ }`)
+ attach(gl.FRAGMENT_SHADER,`#version 300 es
+ precision highp float;
+ in vec3 N;
+ in vec2 uv;
+ uniform sampler2D labelTex;
+ uniform int mat,light;
+ out vec4 color;
+ void main(){
+  vec3 n=normalize(N);
+  if(mat==0){
+   float k=light==1?1.0:light==2?.77+.21*n.z+.1*n.y-.1*n.x:.86+.14*n.z;
+   color=vec4(texture(labelTex,uv).rgb*k,1.);
+  }else{
+   float v=166.+42.*n.z+24.*n.y-24.*n.x+23.*sin(n.y*7.+n.x*3.);
+   if(n.y>.95)v=221.-20.*n.x+8.*sin(n.x*9.);
+   float f=mat==1?1.:mat==2?.91:.36;
+   color=vec4((vec3(v*f)+vec3(0.,2.,4.))/255.,1.);
+  }
+ }`)
+ gl.linkProgram(program)
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
+ gl.useProgram(program)
+ const uniform=name=>gl.getUniformLocation(program,name)
+ const material=uniform('mat'),lighting=uniform('light'),trig=uniform('trig'),size=uniform('size')
+ const parts=meshes.map(({m,p,n,uv,idx})=>{
+  const vao=gl.createVertexArray()
+  gl.bindVertexArray(vao)
+  ;[p,n,uv].forEach((values,i)=>{
+   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer())
+   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(values),gl.STATIC_DRAW)
+   gl.enableVertexAttribArray(i)
+   gl.vertexAttribPointer(i,i===2?2:3,gl.FLOAT,false,0,0)
+  })
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer())
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(idx),gl.STATIC_DRAW)
+  return {vao,m,count:idx.length}
+ })
+ gl.enable(gl.DEPTH_TEST)
+ gl.enable(gl.CULL_FACE)
+ gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
+ const ext=gl.getExtension('EXT_texture_filter_anisotropic')
+ if(ext)gl.texParameterf(gl.TEXTURE_2D,ext.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(8,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)))
+ return {
+  upload(img){
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img)
+   gl.generateMipmap(gl.TEXTURE_2D)
+  },
+  render(scale,w,h,mode){
+   gl.viewport(0,0,w,h)
+   gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
+   gl.uniform2f(size,2*scale/w,2*scale/h)
+   gl.uniform4f(trig,Math.cos(yaw),Math.sin(yaw),Math.cos(pitch),Math.sin(pitch))
+   gl.uniform1i(lighting,mode)
+   for(const part of parts){
+    gl.uniform1i(material,part.m)
+    gl.bindVertexArray(part.vao)
+    gl.drawElements(gl.TRIANGLES,part.count,gl.UNSIGNED_SHORT,0)
+   }
+  }
+ }
+}
+const gpu=buildRenderer()
+const ctx=gpu?null:c.getContext('2d')
+
+let T,W,H,seq=0;TReady=()=>!!T
 changeTexture=async()=>{
  let id=++seq
  $('#save').disabled=true
  let img=new Image()
- img.src=models[which]
+ T=null
+ c.style.visibility='hidden'
+ img.src=which<4?models[which]:await labelImage(which-4)
+ if(id!==seq)return
  await img.decode()
  if(id!==seq)return
+ c.style.visibility='visible'
+ if(gpu){gpu.upload(img);T=true;$('#save').disabled=false;draw();return}
  const surface=document.createElement('canvas')
  W=surface.width=img.width;H=surface.height=img.height
  const tx=surface.getContext('2d');tx.drawImage(img,0,0)
@@ -178,6 +276,12 @@ function paint(out=false){
  const spaceY=Math.max(.17,Math.min(innerWidth<761?.30:.33,.5-(innerHeight<500?72:122)/innerHeight))
  const spaceX=innerWidth<761?.29:.138
  const scalePx=height*(out?.46/vertical:Math.min(spaceY/vertical,spaceX*width/height/.029)*zoom)
+ if(gpu){
+  gpu.render(scalePx,width,height,mode)
+  $('#shadow').style.top=(50+100*vertical*scalePx/height)+'%'
+  $('#shadow').style.opacity=abs(cos(pitch))*(zoom>1.15?0:1)
+  return
+ }
  const frame=ctx.createImageData(width,height),rgba=frame.data,depth=new Float32Array(width*height).fill(-1e6)
  const cy=cos(yaw),sy=sin(yaw),cp=cos(pitch),sp=sin(pitch)
  function rot(x,y,z){let q=z*cy-x*sy;return [x*cy+z*sy,y*cp-q*sp,y*sp+q*cp]}
@@ -192,7 +296,7 @@ function paint(out=false){
  if(det>=0)continue
  for(let y=Math.ceil(min(a[1],b[1],c[1]));y<=max(a[1],b[1],c[1]);y++)for(let x=Math.ceil(min(a[0],b[0],c[0]));x<=max(a[0],b[0],c[0]);x++){
  if(x<0||x>=width||y<0||y>=height)continue;let l=((x-a[0])*y2-(y-a[1])*x2)/det,r=((y-a[1])*x1-(x-a[0])*y1)/det
- if(l<0||r<0||l+r>1)continue
+ if(l< -1e-7||r< -1e-7||l+r>1.0000001)continue
  let at=k=>a[k]*(1-l-r)+b[k]*l+c[k]*r,o=y*width+x,d=at(2)
  if(d<depth[o])continue
  depth[o]=d
@@ -220,7 +324,7 @@ function paint(out=false){
 }
 let pending=false
 draw=(out=false)=>{if(out)return paint(true);if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;if(!gallery.hidden||!T)return;paint()})}}
-onresize=()=>{let d=min(1.6,1150/max(innerWidth,innerHeight),devicePixelRatio);c.width=innerWidth*d;c.height=innerHeight*d;draw()}
+onresize=()=>{let d=min(gpu?3:2,(gpu?3840:2560)/max(innerWidth,innerHeight),max(1.5,devicePixelRatio));c.width=innerWidth*d;c.height=innerHeight*d;draw()}
 onresize();$('#msg').remove()
 await changeTexture()
 $('#save').disabled=false;$('#save').onclick=()=>{c.width=c.height=2048;draw(true);let a=document.createElement('a');a.download='Charged-'+$('#flavor').options[which].text.replaceAll(' ','-')+'.png';a.href=c.toDataURL();a.click();onresize();draw()}
@@ -264,7 +368,7 @@ $('#all').onclick=browse
 for(let i=0;i<modelPaths.length;i++)$('#drink'+i).onclick=()=>{
  gallery.hidden=true;studio.inert=false
  $('#flavor').value=String(i)
- if(i!==which)$('#flavor').onchange({target:$('#flavor')})
+ if(i!==which||!TReady())$('#flavor').onchange({target:$('#flavor')})
  preset(0);c.focus()
 }
 boot().then(()=>{
